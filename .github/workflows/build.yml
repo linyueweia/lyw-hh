@@ -557,3 +557,72 @@ jobs:
           PACKAGES_EXTENSION_FILES="$(printf '%s ' $GITHUB_WORKSPACE/build/extensions/istorenext.sh $GITHUB_WORKSPACE/build/userpatches/extensions/*.sh)"
           export PACKAGES_EXTENSION_FILES
           sudo -E bash hh/tools/verify-image.sh "$IMG"
+
+      # ── 固件 Release 发布（DC_iNextOS 同款模式，已修复版直接移植）──────────────
+      # 直接发布为正式 Release（不加 prerelease 标）。
+      # 预检四条（任一不过即红，绝不带病发布）：文件齐/非空、大小≤2GiB（Release 单资产上限）、
+      # .xz.sha 与 .img.xz 实际内容一致、三件套同目录。
+      - name: Publish firmware to GitHub Release
+        if: success()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -eu
+          IMGDIR=build/output/images
+          ls -lh "$IMGDIR"/ || { echo "!! images 目录不存在"; exit 1; }
+          IMGXZ=$(ls "$IMGDIR"/*.img.xz 2>/dev/null | head -n1)
+          [ -n "$IMGXZ" ] || { echo "!! 未找到 .img.xz 产物"; exit 1; }
+          # 预检 1：三件套存在且非空（${IMGXZ%.xz}.sha 是压缩前 .img 的校验，也一并发布留档）
+          for f in "$IMGXZ" "$IMGXZ.sha" "${IMGXZ%.xz}.sha"; do
+            [ -s "$f" ] || { echo "!! 缺产物或空文件: $f"; exit 1; }
+          done
+          # 预检 2：大小上限（GitHub Release 单资产 2GiB）
+          SIZE=$(stat -c%s "$IMGXZ")
+          echo "镜像大小: $SIZE 字节"
+          [ "$SIZE" -le $((2 * 1024 * 1024 * 1024)) ] \
+            || { echo "!! .img.xz 超过 2GiB 上限，无法作为 Release 资产（需分卷方案，先人工介入）"; exit 1; }
+          # 预检 3：校验文件与实际内容一致（防止空壳/截断）
+          ( cd "$IMGDIR" && sha256sum -c "$(basename "$IMGXZ").sha" )
+          # 预检 4：同一目录（gh 按相对路径上传）
+          [ "$(dirname "$IMGXZ")" = "$IMGDIR" ] || { echo "!! 产物路径异常"; exit 1; }
+          echo "✅ 预检 4/4 通过，开始发布"
+          IMGBASE=$(basename "$IMGXZ")
+          TAG="hh88k-$(date -u +%Y%m%d)-r${GITHUB_RUN_NUMBER}"
+          ROCEOS_V=$(sed -n 's/^version:[[:space:]]*//p' hh/official-roceos.txt | head -1)
+          UP_SHA=$(head -c 12 hh/last-upstream-sha 2>/dev/null || echo unknown)
+          {
+            echo "## iNextOS for Hinlink H88K（Rockchip RK3588）"
+            echo ""
+            echo "| 项 | 值 |"
+            echo "|---|---|"
+            echo "| 镜像 | \`$IMGBASE\`（$SIZE 字节） |"
+            echo "| 构建框架 | jjm2473/armbian-easepi @ easepi-v26.02（上游指纹 \`${UP_SHA}\`） |"
+            echo "| roceos 载荷 | v${ROCEOS_V}（official-roceos.txt pin） |"
+            echo "| 自证 | 镜像引导/分区/网络栈/更新防护/roceos 全链自证通过（verify-image） |"
+            echo "| 校验 | \`${IMGBASE}.sha\`（.img.xz，下载后 \`sha256sum -c\` 用它）/ \`${IMGBASE%.xz}.sha\`（压缩前 .img 留档） |"
+            echo ""
+            echo "### 刷机"
+            echo "1. 下载 \`${IMGBASE}\` 与 \`${IMGBASE}.sha\`，放同一目录后 \`sha256sum -c ${IMGBASE}.sha\` 校验；"
+            echo "2. 解压后写入 TF 卡（≥32G）：\`xzcat ${IMGBASE%.xz} | sudo dd of=/dev/sdX bs=4M status=progress\`（Windows 用 balenaEtcher 直接写 .xz）；"
+            echo "3. 插卡上电，浏览器访问 \`板子IP\` 进入 iNextOS。"
+          } > /tmp/rel_notes.md
+          # gh 必须显式 -R：工作区根不是 git 仓库（仓库分别签出到 hh/ 与 build/），
+          # 不带 -R 时 gh 试图从 git remote 推断仓库 → "fatal: not a git repository"。
+          R="-R $GITHUB_REPOSITORY"
+          if gh $R release view "$TAG" >/dev/null 2>&1; then
+            echo "release $TAG 已存在 ⇒ 覆盖资产"
+            gh $R release upload "$TAG" "$IMGXZ" "$IMGXZ.sha" "${IMGXZ%.xz}.sha" --clobber
+          else
+            gh $R release create "$TAG" "$IMGXZ" "$IMGXZ.sha" "${IMGXZ%.xz}.sha" \
+              --title "iNextOS Hinlink H88K · $TAG" \
+              --notes-file /tmp/rel_notes.md
+          fi
+          # 发布后回读自证：资产三件齐 + 可访问，才算真发布成功。
+          # gh 上传时以 basename 命名资产，回读比对必须对每个上传文件同样取 basename，
+          # 不能用带目录的 "${IMGXZ%.xz}.sha"（DC 仓 run dc-a588-20261129-r6 实锤）。
+          for f in "$IMGXZ" "$IMGXZ.sha" "${IMGXZ%.xz}.sha"; do
+            a="$(basename "$f")"
+            gh $R release view "$TAG" --json assets -q '.assets[].name' | grep -Fxq "$a" \
+              || { echo "!! 发布后回读缺资产: $a"; exit 1; }
+          done
+          echo "✅ 已发布并回读验证：https://github.com/${GITHUB_REPOSITORY}/releases/tag/${TAG}"

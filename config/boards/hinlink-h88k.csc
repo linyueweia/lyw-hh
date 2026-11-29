@@ -24,7 +24,11 @@ BOARD_NAME="Hinlink H88K"
 BOARD_VENDOR="hinlink"
 BOARDFAMILY="rockchip-rk3588"
 BOARD_MAINTAINER="lyw"
-BOARD_FIRMWARE_INSTALL="-full"
+# 固件口径对齐 DC_iNextOS / 官方 iNextOS 发布件（精简 armbian-firmware）：
+# 不设 BOARD_FIRMWARE_INSTALL ⇒ 框架走 build-packages.sh L18-23 的精简分支。
+# 带 "-full" 会装 linux-firmware 全量（未压缩约 1.2GB）→ 镜像从 ~793M 膨胀到 ~1.4G；
+# 且与 lyw-hh-roceos.sh 的 10-…-conflict 禁止清单（禁 armbian-firmware-full）自相矛盾。
+BOARD_FIRMWARE_INSTALL=""
 BOOTCONFIG="rock-5b-rk3588_defconfig"
 # 与用户运行系统一致：6.1.115-vendor-rk35xx（r8125 在树内 drivers/net/ethernet/realtek/r8125）
 # KERNEL_TARGET 与官方 csc 同值（官方 hinlink-h88k.csc = "vendor,edge"）：它只声明
