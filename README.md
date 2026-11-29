@@ -93,6 +93,26 @@ GitHub Actions，两种档位（`workflow_dispatch`）：
 「网口灯亮、下级设备拿不到 IP / 用几小时就掉」，官方 minimal 完全没有。CI 与 `verify-image.sh`
 各有硬断言（镜像名必须含 `_minimal` + 上述包不得出现在 dpkg 状态里）。
 
+**固件口径（2026-11-29 对齐 DC_iNextOS / 官方发布件）**：`BOARD_FIRMWARE_INSTALL` 留空，
+框架走 `build-packages.sh` L18-23 的精简分支（`armbian-firmware`）；带 `"-full"` 会装未压缩
+约 1.2GB 的全量固件，镜像从 ~793M 膨胀到 ~1.4G，且与本仓 roceos 扩展里的 apt 禁止清单
+（禁 `armbian-firmware-full`）自相矛盾。当前产物 `.img.xz` 为 **923MB**（DC_A588 同口径 800MB）。
+
+**零缓存（2026-11-29 定案，勿加回）**：不使用任何 `actions/cache`，`setup-qemu` 的 binfmt
+镜像缓存也已关闭（`cache-image: false`）。原因：框架源码目录是 **git worktree**，
+`cache/sources/<git>/<ref>/.git` 只是指向 `cache/git-bare/<git>/.git/worktrees/<ref>/` 的
+指针文件；只缓存 `sources` 而漏掉 `git-bare`，恢复到新 runner 后指针必然悬空，框架检出时
+（`lib/functions/general/git.sh:153 fetch_from_repo`）直接 `exit 43`，且没有重建 worktree 的
+自愈分支 —— 第一次构建能过（缓存里还没 worktree）、第二次必挂。工作流保留一道
+「断言构建目录为干净状态」的守卫。全量构建约 1h25m–1h50m。
+
+**自动发布**：构建 + 镜像自证全绿后，自动把 `.img.xz` + 双 sha256 发布为**正式** Release
+（非 prerelease），tag `hh88k-<UTC日期>-r<run_number>`；发布前四重预检（文件齐/非空、
+≤2GiB、`.sha` 与实际镜像一致、同目录），发布后回读三件资产逐一比对。
+
+**`task=build` 也会先跑 DTB 快验**（2026-11-29 与 DC 同步修）：此前该入口会跳过 dtb job，
+等于「只构建」时板级判据一条不跑；千兆口 `eee-broken-1000t` 的断言就没有兜底。
+
 参考基线：运行系统内核 `6.1.115-vendor-rk35xx`（`R8125=m / STMMAC_ETH=y / DWMAC_ROCKCHIP=y`）——
 这些是厂商树默认值，本仓**不改也不断言**。
 

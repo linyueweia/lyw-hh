@@ -226,8 +226,11 @@ jobs:
   # dt-bindings/input/linux-event-codes.h 是指向 include/uapi/linux/ 的软链）。
   dtb:
     name: DTB 快验（只编板级 DTS + 板级判据）
+    # 只要会走到构建，就必须先过这道门：auto / dtb / build 三种入口都跑。
+    # 历史坑（与 DC 仓同步修）：task=build 曾跳过本 job，等于「只构建」时板级判据
+    # 一条不跑就进整机，千兆口 eee-broken-1000t 的断言没有兜底。
     if: |
-      (github.event_name != 'workflow_dispatch' || inputs.task == 'auto' || inputs.task == 'dtb')
+      (github.event_name != 'workflow_dispatch' || inputs.task == 'auto' || inputs.task == 'dtb' || inputs.task == 'build')
       && (github.event_name != 'workflow_dispatch' || (inputs.profile || 'adapted') != 'official')
     runs-on: ubuntu-24.04
     timeout-minutes: 25
