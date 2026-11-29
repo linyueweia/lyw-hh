@@ -21,6 +21,14 @@
 # 定时触发只有这一条链：上游无变化且 roceos 无新版 ⇒ 前三步几分钟跑完就结束，不白烧 90 分钟。
 # 手动触发用 inputs.task 只做其中一段（等价于合并前那几个独立 workflow 的手动触发）。
 # 判据/口径的唯一来源仍是 tools/ 下的脚本 —— 本文件只编排，不重复一份字面量。
+#
+# 【零缓存策略】本仓不使用任何 actions/cache：
+#   DC 仓 run 46261130264 实锤 —— 框架源码目录是 git worktree，
+#   cache/sources/<git>/<ref>/.git 只是指向 cache/git-bare/<git>/.git/worktrees/<ref>/
+#   的指针文件；只缓存 sources 而漏掉 git-bare，恢复后指针必然悬空，框架检出时
+#   （lib/functions/general/git.sh:153 fetch_from_repo）直接 exit 43，且无重建自愈分支。
+#   本仓历史上恰好没引入过 build 缓存（故未踩坑），此处显式记录，防止后续再加。
+#   setup-qemu 的 binfmt 镜像缓存也一并关闭（cache-image: false）。
 # ─────────────────────────────────────────────────────────────────────────────
 name: Build iNextOS for Hinlink H88K（单一工作流：上游跟踪 / roceos 跟版 / DTB 快验 / 构建）
 
@@ -336,6 +344,17 @@ jobs:
           ref: easepi-v26.02
           path: build
 
+      - name: 断言构建目录为干净状态（零跨 run 残留）
+        # 零缓存策略的守卫（原因见文件头）：万一将来有人把 actions/cache 加回来，
+        # 残留的 worktree 目录会让框架 exit 43；这里直接删掉，保证全新检出。
+        run: |
+          set -e
+          if [ -e build/cache/sources ] || [ -e build/cache/rootfs ]; then
+            echo "!! 检测到跨 run 残留的 build 缓存目录，删除以确保干净构建"
+            rm -rf build/cache/sources build/cache/rootfs
+          fi
+          echo "✅ build 目录为全新检出，无跨 run 状态"
+
       - name: Show profile
         run: echo "PROFILE=$PROFILE"
 
@@ -488,6 +507,9 @@ jobs:
         uses: docker/setup-qemu-action@v3
         with:
           platforms: arm64,arm
+          # 关掉 action 自带的 binfmt 镜像缓存：本仓「零缓存」策略的一部分
+          # （只多花几十秒 pull 30MB 镜像，换来 Actions 缓存列表始终为空）。
+          cache-image: false
 
       - name: Free disk space
         run: |
