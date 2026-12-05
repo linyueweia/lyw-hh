@@ -19,7 +19,7 @@
 # ══════════════════════════════════════════════════════════════════════════
 
 # 载荷 sha256（= lyw-OS release roceos-payload-v2；内容一变就报错）
-ROCEOS_PAYLOAD_SHA256="67a1e24f75aed94b915d13f063c876c6bf74dbea2901b362496c51ea6c6aa28d"
+ROCEOS_PAYLOAD_SHA256="c34d01c6e9a96eaf2dbb842f5a18e1cd8d829d0736d62d8400c8e14c4ac8357a"
 
 function post_post_debootstrap_tweaks__lyw_hh_roceos() {
 	display_alert "Installing roceos web UI (Hinlink H88K)" "$EXTENSION" "info"
